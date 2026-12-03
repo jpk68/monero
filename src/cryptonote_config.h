@@ -196,7 +196,10 @@ static_assert(CURRENCY_PROTOCOL_MAX_OBJECT_REQUEST_COUNT >= BLOCKS_SYNCHRONIZING
 #define HF_VERSION_BULLETPROOF_PLUS             15
 #define HF_VERSION_VIEW_TAGS                    15
 #define HF_VERSION_2021_SCALING                 15
-#define MAX_HF_VERSION                          16 // max version supported by code, not necessarily activated/enabled
+// PQ lifeboat (proof of concept): transparent outputs/inputs with SLH-DSA (FIPS 205) spend authorization.
+// NOTE: numbered 17 on this branch only. On top of FCMP++ (which uses 17) this would be renumbered.
+#define HF_VERSION_PQ_LIFEBOAT                  17
+#define MAX_HF_VERSION                          17 // max version supported by code, not necessarily activated/enabled
 
 #define PER_KB_FEE_QUANTIZATION_DECIMALS        8
 #define CRYPTONOTE_SCALING_2021_FEE_ROUNDING_PLACES 2
@@ -272,6 +275,10 @@ namespace config
   const constexpr char HASH_KEY_MULTISIG_TX_PRIVKEYS_SEED[] = "multisig_tx_privkeys_seed";
   const constexpr char HASH_KEY_MULTISIG_TX_PRIVKEYS[] = "multisig_tx_privkeys";
   const constexpr char HASH_KEY_TXHASH_AND_MIXRING[] = "txhash_and_mixring";
+  const constexpr char HASH_KEY_PQ_LIFEBOAT_PK_HASH[] = "Monero PQ lifeboat pk hash";
+  const constexpr char HASH_KEY_PQ_LIFEBOAT_SPENT_TAG[] = "Monero PQ lifeboat spent tag";
+  const constexpr char HASH_KEY_PQ_LIFEBOAT_SIG_HASH[] = "Monero PQ lifeboat sig hash";
+  const constexpr char HASH_KEY_PQ_LIFEBOAT_INPUT_VERIFICATION_ID[] = "Monero PQ lifeboat input verification id";
 
   // Multisig
   const uint32_t MULTISIG_MAX_SIGNERS{16};

@@ -112,6 +112,17 @@ namespace cryptonote
     END_SERIALIZE()
   };
 
+  // PQ lifeboat output (PoC). The amount is transparent (tx_out::amount). The output is locked to
+  // the hash of an SLH-DSA public key, which is only revealed when the output is spent.
+  struct txout_to_pq_key
+  {
+    crypto::hash pk_hash;
+
+    BEGIN_SERIALIZE_OBJECT()
+      FIELD(pk_hash)
+    END_SERIALIZE()
+  };
+
   /* inputs */
 
   struct txin_gen
@@ -165,9 +176,27 @@ namespace cryptonote
   };
 
 
-  typedef boost::variant<txin_gen, txin_to_script, txin_to_scripthash, txin_to_key> txin_v;
+  // PQ lifeboat input (PoC). Spends exactly one txout_to_pq_key, referenced Bitcoin-style by
+  // outpoint. There are no rings: PQ lifeboat transactions are fully transparent. The amount is
+  // repeated so that it is covered by the signature (signers can see what they spend). Consensus
+  // checks it equals the referenced output's amount.
+  struct txin_pq
+  {
+    crypto::hash prev_tx;      // hash of the transaction that created the output
+    uint64_t prev_out_index;   // index of the output within that transaction's vout
+    uint64_t amount;
 
-  typedef boost::variant<txout_to_script, txout_to_carrot_v1, txout_to_key, txout_to_tagged_key> txout_target_v;
+    BEGIN_SERIALIZE_OBJECT()
+      FIELD(prev_tx)
+      VARINT_FIELD(prev_out_index)
+      VARINT_FIELD(amount)
+    END_SERIALIZE()
+  };
+
+  // NOTE: new types are appended so existing variant indices (which()) are unchanged.
+  typedef boost::variant<txin_gen, txin_to_script, txin_to_scripthash, txin_to_key, txin_pq> txin_v;
+
+  typedef boost::variant<txout_to_script, txout_to_carrot_v1, txout_to_key, txout_to_tagged_key, txout_to_pq_key> txout_target_v;
 
   struct tx_out
   {
@@ -194,6 +223,8 @@ namespace cryptonote
       { return out.key; }
       const crypto::public_key &operator()(const cryptonote::txout_to_key &out) const
       { return out.key; }
+      const crypto::public_key &operator()(const cryptonote::txout_to_pq_key&) const
+      { throw std::runtime_error("PQ lifeboat outputs have no elliptic-curve public key"); }
     };
     return boost::apply_visitor(tx_out_visitor{}, tx_out);
   }
@@ -293,7 +324,9 @@ namespace cryptonote
         if (coinbase)
           break;
 
-        // 3. If not coinbase: type txin_to_key (see check_inputs_types_supported).
+        // 3. If not coinbase: type txin_to_key or txin_pq (see check_inputs_types_supported).
+        if (in.type() == typeid(txin_pq))
+          continue;
         if (in.type() != typeid(txin_to_key))
           return false;
 
@@ -593,6 +626,7 @@ namespace cryptonote
       size_t operator()(const txin_to_script& txin) const{return 0;}
       size_t operator()(const txin_to_scripthash& txin) const{return 0;}
       size_t operator()(const txin_to_key& txin) const {return txin.key_offsets.size();}
+      size_t operator()(const txin_pq& txin) const {return 0;}
     };
 
     return boost::apply_visitor(txin_signature_size_visitor(), tx_in);
@@ -763,10 +797,12 @@ VARIANT_TAG(binary_archive, cryptonote::txin_gen, 0xff);
 VARIANT_TAG(binary_archive, cryptonote::txin_to_script, 0x0);
 VARIANT_TAG(binary_archive, cryptonote::txin_to_scripthash, 0x1);
 VARIANT_TAG(binary_archive, cryptonote::txin_to_key, 0x2);
+VARIANT_TAG(binary_archive, cryptonote::txin_pq, 0x3);
 VARIANT_TAG(binary_archive, cryptonote::txout_to_script, 0x0);
 VARIANT_TAG(binary_archive, cryptonote::txout_to_carrot_v1, 0x1);
 VARIANT_TAG(binary_archive, cryptonote::txout_to_key, 0x2);
 VARIANT_TAG(binary_archive, cryptonote::txout_to_tagged_key, 0x3);
+VARIANT_TAG(binary_archive, cryptonote::txout_to_pq_key, 0x4);
 VARIANT_TAG(binary_archive, cryptonote::transaction, 0xcc);
 VARIANT_TAG(binary_archive, cryptonote::block, 0xbb);
 
@@ -774,10 +810,12 @@ VARIANT_TAG(json_archive, cryptonote::txin_gen, "gen");
 VARIANT_TAG(json_archive, cryptonote::txin_to_script, "script");
 VARIANT_TAG(json_archive, cryptonote::txin_to_scripthash, "scripthash");
 VARIANT_TAG(json_archive, cryptonote::txin_to_key, "key");
+VARIANT_TAG(json_archive, cryptonote::txin_pq, "pq");
 VARIANT_TAG(json_archive, cryptonote::txout_to_script, "script");
 VARIANT_TAG(json_archive, cryptonote::txout_to_carrot_v1, "carrot_v1");
 VARIANT_TAG(json_archive, cryptonote::txout_to_key, "key");
 VARIANT_TAG(json_archive, cryptonote::txout_to_tagged_key, "tagged_key");
+VARIANT_TAG(json_archive, cryptonote::txout_to_pq_key, "pq_key");
 VARIANT_TAG(json_archive, cryptonote::transaction, "tx");
 VARIANT_TAG(json_archive, cryptonote::block, "block");
 
@@ -785,9 +823,11 @@ VARIANT_TAG(debug_archive, cryptonote::txin_gen, "gen");
 VARIANT_TAG(debug_archive, cryptonote::txin_to_script, "script");
 VARIANT_TAG(debug_archive, cryptonote::txin_to_scripthash, "scripthash");
 VARIANT_TAG(debug_archive, cryptonote::txin_to_key, "key");
+VARIANT_TAG(debug_archive, cryptonote::txin_pq, "pq");
 VARIANT_TAG(debug_archive, cryptonote::txout_to_script, "script");
 VARIANT_TAG(debug_archive, cryptonote::txout_to_carrot_v1, "carrot_v1");
 VARIANT_TAG(debug_archive, cryptonote::txout_to_key, "key");
 VARIANT_TAG(debug_archive, cryptonote::txout_to_tagged_key, "tagged_key");
+VARIANT_TAG(debug_archive, cryptonote::txout_to_pq_key, "pq_key");
 VARIANT_TAG(debug_archive, cryptonote::transaction, "tx");
 VARIANT_TAG(debug_archive, cryptonote::block, "block");

@@ -52,7 +52,8 @@ set(cryptonote_basic_sources
   difficulty.cpp
   hardfork.cpp
   merge_mining.cpp
-  miner.cpp)
+  miner.cpp
+  pq_lifeboat.cpp)
 
 set(cryptonote_basic_headers)
 

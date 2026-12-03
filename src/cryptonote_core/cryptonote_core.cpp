@@ -55,6 +55,7 @@ using namespace epee;
 #include "common/notify.h"
 #include "hardforks/hardforks.h"
 #include "tx_verification_utils.h"
+#include "cryptonote_basic/pq_lifeboat.h"
 #include "version.h"
 
 #include <boost/filesystem.hpp>
@@ -809,6 +810,33 @@ namespace cryptonote
   bool core::check_tx_semantic(const transaction& tx, tx_verification_context& tvc,
       uint8_t hf_version)
   {
+    // PQ lifeboat transactions have their own, self-contained rule set
+    if (pq_lifeboat::is_pq_tx(tx) || pq_lifeboat::has_pq_inputs(tx))
+    {
+      if (hf_version < HF_VERSION_PQ_LIFEBOAT)
+      {
+        MERROR_VER("PQ lifeboat tx before v" << HF_VERSION_PQ_LIFEBOAT << ", rejected for tx id= " << get_transaction_hash(tx));
+        tvc.m_verifivation_failed = true;
+        return false;
+      }
+      std::string err;
+      if (!pq_lifeboat::check_semantics(tx, err))
+      {
+        MERROR_VER("invalid PQ lifeboat tx (" << err << "), rejected for tx id= " << get_transaction_hash(tx));
+        tvc.m_verifivation_failed = true;
+        tvc.m_invalid_input = true;
+        return false;
+      }
+      if (!check_output_types(tx, hf_version))
+      {
+        MERROR_VER("PQ lifeboat tx does not use valid output type(s)");
+        tvc.m_verifivation_failed = true;
+        tvc.m_invalid_output = true;
+        return false;
+      }
+      return true;
+    }
+
     if(!tx.vin.size())
     {
       MERROR_VER("tx with empty inputs, rejected for tx id= " << get_transaction_hash(tx));

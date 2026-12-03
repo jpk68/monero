@@ -78,6 +78,7 @@ set(unit_tests_sources
   output_distribution.cpp
   parse_amount.cpp
   pruning.cpp
+  pq_lifeboat.cpp
   random.cpp
   rolling_median.cpp
   scaling_2021.cpp

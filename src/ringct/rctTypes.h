@@ -45,6 +45,7 @@ extern "C" {
 }
 #include "crypto/generic-ops.h"
 #include "crypto/crypto.h"
+#include "crypto/slh_dsa.h"
 
 #include "hex.h"
 #include "span.h"
@@ -291,6 +292,9 @@ namespace rct {
       RCTTypeBulletproof2 = 4,
       RCTTypeCLSAG = 5,
       RCTTypeBulletproofPlus = 6,
+      // 7 is reserved for RCTTypeFcmpPlusPlus (seraphis-migration branch)
+      // PQ lifeboat (PoC): transparent amounts, SLH-DSA spend authorization, no RingCT data
+      RCTTypePQLifeboat = 8,
     };
     enum RangeProofType { RangeProofBorromean = 0, RangeProofPaddedBulletproof = 3};
     struct RCTConfig {
@@ -303,6 +307,13 @@ namespace rct {
         VARINT_FIELD(bp_version)
       END_SERIALIZE()
     };
+    // PQ lifeboat input witness: the SLH-DSA public key whose hash the spent output commits to,
+    // and a signature over the transaction prefix hash.
+    struct pq_input_witness {
+        crypto::slh_dsa::public_key pk;
+        crypto::slh_dsa::signature sig;
+    };
+
     struct rctSigBase {
         uint8_t type;
         key message;
@@ -323,6 +334,12 @@ namespace rct {
           FIELD(type)
           if (type == RCTTypeNull)
             return ar.good();
+          if (type == RCTTypePQLifeboat)
+          {
+            // Transparent amounts: the only base field is the (public) fee.
+            VARINT_FIELD(txnFee)
+            return ar.good();
+          }
           if (type != RCTTypeFull && type != RCTTypeSimple && type != RCTTypeBulletproof && type != RCTTypeBulletproof2 && type != RCTTypeCLSAG && type != RCTTypeBulletproofPlus)
             return false;
           VARINT_FIELD(txnFee)
@@ -414,6 +431,7 @@ namespace rct {
         std::vector<mgSig> MGs; // simple rct has N, full has 1
         std::vector<clsag> CLSAGs;
         keyV pseudoOuts; //C - for simple rct
+        std::vector<pq_input_witness> pq_witnesses; // PQ lifeboat: one per input
 
         // when changing this function, update cryptonote::get_pruned_transaction_weight
         template<bool W, template <bool> class Archive>
@@ -427,6 +445,26 @@ namespace rct {
             return false;
           if (type == RCTTypeNull)
             return ar.good();
+          if (type == RCTTypePQLifeboat)
+          {
+            // exactly one fixed-size witness per input, no length prefix
+            ar.tag("pq_witnesses");
+            ar.begin_array();
+            PREPARE_CUSTOM_VECTOR_SERIALIZATION(inputs, pq_witnesses, sizeof(pq_input_witness));
+            if (pq_witnesses.size() != inputs)
+              return false;
+            for (size_t i = 0; i < inputs; ++i)
+            {
+              ar.begin_object();
+              FIELD_N("pk", pq_witnesses[i].pk)
+              FIELD_N("sig", pq_witnesses[i].sig)
+              ar.end_object();
+              if (inputs - i > 1)
+                ar.delimit_array();
+            }
+            ar.end_array();
+            return ar.good();
+          }
           if (type != RCTTypeFull && type != RCTTypeSimple && type != RCTTypeBulletproof && type != RCTTypeBulletproof2 && type != RCTTypeCLSAG && type != RCTTypeBulletproofPlus)
             return false;
           if (type == RCTTypeBulletproofPlus)
@@ -771,6 +809,8 @@ BLOB_SERIALIZER(rct::key64);
 BLOB_SERIALIZER(rct::ctkey);
 BLOB_SERIALIZER_FORCED(rct::multisig_kLRki);
 BLOB_SERIALIZER(rct::boroSig);
+BLOB_SERIALIZER(crypto::slh_dsa::public_key);
+BLOB_SERIALIZER(crypto::slh_dsa::signature);
 
 VARIANT_TAG(debug_archive, rct::key, "rct::key");
 VARIANT_TAG(debug_archive, rct::key64, "rct::key64");

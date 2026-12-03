@@ -50,7 +50,10 @@ using namespace cryptonote;
 //--------------------------------------------------------------------------------------------------
 namespace
 {
-static_assert(MAX_HF_VERSION == 16,
+// v17 on this branch is the PQ lifeboat proof of concept, which leaves RingCT txs unchanged. Reorgs
+// involving PQ lifeboat txs are covered by gen_pq_lifeboat_reorg; a reorg across the v16 => v17
+// boundary itself is not yet covered here.
+static_assert(MAX_HF_VERSION == 17,
     "Add analogous test cases for the CLSAG => FCMP++ transition");
 static const event_replay_settings settings{
     .hard_forks = {{

@@ -32,6 +32,7 @@
 #include "cryptonote_core/blockchain.h"
 #include "cryptonote_core/cryptonote_core.h"
 #include "cryptonote_core/tx_verification_utils.h"
+#include "cryptonote_basic/pq_lifeboat.h"
 #include "hardforks/hardforks.h"
 #include "ringct/rctSigs.h"
 
@@ -296,7 +297,8 @@ static bool ver_non_input_consensus_templated(TxForwardIt tx_begin, TxForwardIt 
             return false;
 
         // We only want to check RingCT semantics if this is actually a RingCT transaction
-        if (tx.version >= 2)
+        // (PQ lifeboat txs are v2 but carry no RingCT data; their semantics were checked in Rule 5)
+        if (tx.version >= 2 && !pq_lifeboat::is_pq_tx(tx))
             rvv.push_back(&tx.rct_signatures);
     }
 

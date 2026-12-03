@@ -32,6 +32,7 @@
 
 #include <string>
 #include <exception>
+#include <limits>
 #include <boost/program_options.hpp>
 #include "common/command_line.h"
 #include "crypto/hash.h"
@@ -101,6 +102,9 @@
 
 namespace cryptonote
 {
+
+/** Placeholder stored in a tx's amount output indices for PQ lifeboat outputs, which are not indexed by amount */
+constexpr uint64_t PQ_LIFEBOAT_NO_OUTPUT_INDEX = std::numeric_limits<uint64_t>::max();
 
 /** a pair of <transaction hash, output index>, typedef for convenience */
 typedef std::pair<crypto::hash, uint64_t> tx_out_index;
