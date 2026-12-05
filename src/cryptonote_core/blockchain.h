@@ -1322,6 +1322,15 @@ namespace cryptonote
      *
      * @return false if any output is not yet unlocked, or is missing, otherwise true
      */
+    /**
+     * @brief validates the inputs of a PQ lifeboat transaction (outpoint lookup, maturity, spent
+     *        status, then SLH-DSA witnesses via cryptonote::pq_lifeboat)
+     */
+    bool check_pq_tx_inputs(const transaction& tx, tx_verification_context &tvc,
+      crypto::hash &valid_input_verification_id_inout,
+      crypto::hash &invalid_input_verification_id_inout,
+      uint64_t* pmax_used_block_height) const;
+
     bool check_tx_input(size_t tx_version,const txin_to_key& txin, const crypto::hash& tx_prefix_hash, const std::vector<crypto::signature>& sig, const rct::rctSig &rct_signatures, std::vector<rct::ctkey> &output_keys, uint64_t* pmax_related_block_height, uint8_t hf_version) const;
 
     /**

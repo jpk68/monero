@@ -123,6 +123,20 @@ namespace boost
   }
 
   template <class Archive>
+  inline void serialize(Archive &a, cryptonote::txout_to_pq_key &x, const boost::serialization::version_type ver)
+  {
+    a & x.pk_hash;
+  }
+
+  template <class Archive>
+  inline void serialize(Archive &a, cryptonote::txin_pq &x, const boost::serialization::version_type ver)
+  {
+    a & x.prev_tx;
+    a & x.prev_out_index;
+    a & x.amount;
+  }
+
+  template <class Archive>
   inline void serialize(Archive &a, cryptonote::txin_gen &x, const boost::serialization::version_type ver)
   {
     a & x.height;

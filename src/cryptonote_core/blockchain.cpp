@@ -39,6 +39,7 @@
 #include "tx_pool.h"
 #include "blockchain.h"
 #include "blockchain_db/blockchain_db.h"
+#include "cryptonote_basic/pq_lifeboat.h"
 #include "cryptonote_basic/events.h"
 #include "cryptonote_config.h"
 #include "hardforks/hardforks.h"
@@ -2877,6 +2878,13 @@ bool Blockchain::check_for_double_spend(const transaction& tx, key_images_contai
       return true;
     }
 
+    bool operator()(const txin_pq& in) const
+    {
+      const crypto::key_image ki = pq_lifeboat::spent_tag(in);
+      auto r = m_spent_keys.insert(ki);
+      return r.second && !m_db->has_key_image(ki);
+    }
+
     bool operator()(const txin_gen& tx) const
     {
       return true;
@@ -2991,6 +2999,19 @@ bool Blockchain::check_tx_inputs(transaction& tx,
 bool Blockchain::check_tx_outputs(const transaction& tx, tx_verification_context &tvc, std::uint8_t hf_version)
 {
   LOG_PRINT_L3("Blockchain::" << __func__);
+
+  // PQ lifeboat txs: transparent, nonzero amounts and PQ-only outputs (see pq_lifeboat::check_semantics)
+  if (pq_lifeboat::is_pq_tx(tx))
+  {
+    std::string err;
+    if (hf_version < HF_VERSION_PQ_LIFEBOAT || !pq_lifeboat::check_semantics(tx, err) || !check_output_types(tx, hf_version))
+    {
+      MERROR_VER("Invalid PQ lifeboat tx outputs " << err);
+      tvc.m_invalid_output = true;
+      return false;
+    }
+    return true;
+  }
 
   // from hard fork 2, we forbid dust and compound outputs
   if (hf_version >= 2) {
@@ -3144,8 +3165,10 @@ bool Blockchain::have_tx_keyimges_as_spent(const transaction &tx) const
   LOG_PRINT_L3("Blockchain::" << __func__);
   for (const txin_v& in: tx.vin)
   {
-    CHECKED_GET_SPECIFIC_VARIANT(in, const txin_to_key, in_to_key, true);
-    if(have_tx_keyimg_as_spent(in_to_key.k_image))
+    crypto::key_image ki;
+    if (!get_input_spent_key(in, ki))
+      return true;
+    if(have_tx_keyimg_as_spent(ki))
       return true;
   }
   return false;
@@ -3262,6 +3285,11 @@ bool Blockchain::check_tx_inputs(transaction& tx,
 {
   PERF_TIMER(check_tx_inputs);
   LOG_PRINT_L3("Blockchain::" << __func__);
+
+  // PQ lifeboat txs have no rings: dispatch to their own (much simpler) input checks
+  if (pq_lifeboat::is_pq_tx(tx) || pq_lifeboat::has_pq_inputs(tx))
+    return check_pq_tx_inputs(tx, tvc, valid_input_verification_id_inout, invalid_input_verification_id_inout, pmax_used_block_height);
+
   size_t sig_index = 0;
   if(pmax_used_block_height)
     *pmax_used_block_height = 0;
@@ -3496,6 +3524,110 @@ bool Blockchain::check_tx_inputs(transaction& tx,
   return true;
 }
 
+//------------------------------------------------------------------
+// PQ lifeboat input checks. Everything a PQ input needs from the chain is looked up here:
+// the referenced output (by outpoint), its maturity/unlock status, and whether it's already spent.
+// The cryptographic checks (amounts, pk hash, SLH-DSA signatures) live in pq_lifeboat.
+bool Blockchain::check_pq_tx_inputs(const transaction& tx,
+  tx_verification_context &tvc,
+  crypto::hash &valid_input_verification_id_inout,
+  crypto::hash &invalid_input_verification_id_inout,
+  uint64_t* pmax_used_block_height) const
+{
+  const uint8_t hf_version = m_hardfork->get_current_version();
+  const crypto::hash txid = get_transaction_hash(tx);
+
+  if (hf_version < HF_VERSION_PQ_LIFEBOAT)
+  {
+    MERROR_VER("PQ lifeboat tx " << txid << " not allowed before v" << HF_VERSION_PQ_LIFEBOAT);
+    tvc.m_invalid_input = true;
+    return false;
+  }
+
+  std::string err;
+  if (!pq_lifeboat::check_semantics(tx, err))
+  {
+    MERROR_VER("Invalid PQ lifeboat tx " << txid << ": " << err);
+    tvc.m_invalid_input = true;
+    return false;
+  }
+
+  std::vector<pq_lifeboat::resolved_input> resolved;
+  resolved.reserve(tx.vin.size());
+  uint64_t max_used_block_height = 0;
+  for (const txin_v &txin : tx.vin)
+  {
+    const txin_pq &in = boost::get<txin_pq>(txin);
+
+    if (have_tx_keyimg_as_spent(pq_lifeboat::spent_tag(in)))
+    {
+      MERROR_VER("PQ lifeboat output already spent: " << in.prev_tx << ":" << in.prev_out_index);
+      tvc.m_double_spend = true;
+      return false;
+    }
+
+    transaction prev;
+    if (!m_db->get_pruned_tx(in.prev_tx, prev))
+    {
+      MERROR_VER("PQ lifeboat input references unknown tx " << in.prev_tx);
+      tvc.m_invalid_input = true;
+      return false;
+    }
+    if (in.prev_out_index >= prev.vout.size())
+    {
+      MERROR_VER("PQ lifeboat input references out-of-range output " << in.prev_tx << ":" << in.prev_out_index);
+      tvc.m_invalid_input = true;
+      return false;
+    }
+    const tx_out &out = prev.vout[in.prev_out_index];
+    if (out.target.type() != typeid(txout_to_pq_key))
+    {
+      MERROR_VER("PQ lifeboat input references a non-PQ output " << in.prev_tx << ":" << in.prev_out_index);
+      tvc.m_invalid_input = true;
+      return false;
+    }
+    if (!is_tx_spendtime_unlocked(prev.unlock_time, hf_version))
+    {
+      MERROR_VER("PQ lifeboat input references a locked output " << in.prev_tx << ":" << in.prev_out_index);
+      tvc.m_invalid_input = true;
+      return false;
+    }
+    max_used_block_height = std::max(max_used_block_height, m_db->get_tx_block_height(in.prev_tx));
+    resolved.push_back({out.amount, boost::get<txout_to_pq_key>(out.target).pk_hash});
+  }
+
+  // same minimum age as ring members (also keeps reorg risk for spends bounded)
+  if (max_used_block_height + CRYPTONOTE_DEFAULT_TX_SPENDABLE_AGE > m_db->height())
+  {
+    MERROR_VER("PQ lifeboat tx " << txid << " spends an output which is too young");
+    tvc.m_invalid_input = true;
+    return false;
+  }
+  if (pmax_used_block_height)
+    *pmax_used_block_height = max_used_block_height;
+
+  // verification cache, keyed on the tx hash and everything resolved from the chain
+  const crypto::hash verid = pq_lifeboat::make_input_verification_id(txid, resolved);
+  if (valid_input_verification_id_inout != crypto::null_hash && valid_input_verification_id_inout == verid)
+  {
+    MDEBUG("Valid verID hit for PQ lifeboat tx " << txid << ", skipping signature verification...");
+    return true;
+  }
+  valid_input_verification_id_inout = crypto::null_hash;
+  if (invalid_input_verification_id_inout == verid)
+    return false;
+
+  if (!pq_lifeboat::check_input_witnesses(tx, resolved, err))
+  {
+    MERROR_VER("PQ lifeboat tx " << txid << " failed input verification: " << err);
+    invalid_input_verification_id_inout = verid;
+    tvc.m_invalid_input = true;
+    return false;
+  }
+
+  valid_input_verification_id_inout = verid;
+  return true;
+}
 //------------------------------------------------------------------
 uint64_t Blockchain::get_dynamic_base_fee(uint64_t block_reward, size_t median_block_weight)
 {
@@ -5062,6 +5194,8 @@ bool Blockchain::prepare_handle_incoming_blocks(const std::vector<block_complete
       // initialize amount buckets for tx.vin(s)
       for (const auto &txin : tx.vin)
       {
+        if (txin.type() != typeid(txin_to_key))
+          continue; // PQ lifeboat inputs reference outputs by outpoint, not by ring
         const txin_to_key &in_to_key = boost::get < txin_to_key > (txin);
 
         // check for duplicate
@@ -5076,6 +5210,8 @@ bool Blockchain::prepare_handle_incoming_blocks(const std::vector<block_complete
       // add new absolute_offsets to offset_map
       for (const auto &txin : tx.vin)
       {
+        if (txin.type() != typeid(txin_to_key))
+          continue;
         const txin_to_key &in_to_key = boost::get < txin_to_key > (txin);
         // no need to check for duplicate here.
         auto absolute_offsets = relative_output_offsets_to_absolute(in_to_key.key_offsets);
@@ -5159,6 +5295,8 @@ bool Blockchain::prepare_handle_incoming_blocks(const std::vector<block_complete
 
       for (const auto &txin : tx.vin)
       {
+        if (txin.type() != typeid(txin_to_key))
+          continue;
         const txin_to_key &in_to_key = boost::get < txin_to_key > (txin);
         auto needed_offsets = relative_output_offsets_to_absolute(in_to_key.key_offsets);
 

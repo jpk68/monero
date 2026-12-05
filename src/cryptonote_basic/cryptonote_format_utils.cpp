@@ -35,6 +35,7 @@
 #include "string_tools_lexical.h"
 #include "serialization/string.h"
 #include "cryptonote_format_utils.h"
+#include "pq_lifeboat.h"
 #include "cryptonote_config.h"
 #include "crypto/crypto.h"
 #include "crypto/hash.h"
@@ -129,6 +130,8 @@ namespace cryptonote
       rct::rctSig &rv = tx.rct_signatures;
       if (rv.type == rct::RCTTypeNull)
         return true;
+      if (rv.type == rct::RCTTypePQLifeboat)
+        return true; // no RingCT data to expand; shape is enforced by pq_lifeboat::check_semantics
       if (rv.outPk.size() != tx.vout.size())
       {
         LOG_PRINT_L1("Failed to parse transaction from blob, bad outPk size in tx " << get_transaction_hash(tx));
@@ -578,6 +581,14 @@ namespace cryptonote
   {
     CHECK_AND_ASSERT_MES(tx.pruned, std::numeric_limits<uint64_t>::max(), "get_pruned_transaction_weight does not support non pruned txes");
     CHECK_AND_ASSERT_MES(tx.version >= 2, std::numeric_limits<uint64_t>::max(), "get_pruned_transaction_weight does not support v1 txes");
+    if (pq_lifeboat::is_pq_tx(tx))
+    {
+      // witnesses are fixed size, so the pruned weight is exact: pruned blob + one witness per input
+      std::ostringstream s;
+      binary_archive<true> a(s);
+      ::serialization::serialize(a, const_cast<transaction&>(tx));
+      return s.str().size() + tx.vin.size() * sizeof(rct::pq_input_witness);
+    }
     CHECK_AND_ASSERT_MES(tx.rct_signatures.type >= rct::RCTTypeFull && tx.rct_signatures.type <= rct::RCTTypeBulletproofPlus,
         std::numeric_limits<uint64_t>::max(), "Unsupported rct_signatures type in get_pruned_transaction_weight");
     CHECK_AND_ASSERT_MES(!tx.vin.empty(), std::numeric_limits<uint64_t>::max(), "empty vin");
@@ -1006,6 +1017,21 @@ namespace cryptonote
     return coinbase_in.height;
   }
   //---------------------------------------------------------------
+  bool get_input_spent_key(const txin_v& in, crypto::key_image& ki)
+  {
+    if (in.type() == typeid(txin_to_key))
+    {
+      ki = boost::get<txin_to_key>(in).k_image;
+      return true;
+    }
+    if (in.type() == typeid(txin_pq))
+    {
+      ki = pq_lifeboat::spent_tag(boost::get<txin_pq>(in));
+      return true;
+    }
+    return false;
+  }
+  //---------------------------------------------------------------
   bool check_inputs_types_supported(const transaction& tx)
   {
     for(const auto& in: tx.vin)
@@ -1022,6 +1048,12 @@ namespace cryptonote
   {
     for(const tx_out& out: tx.vout)
     {
+      if (out.target.type() == typeid(txout_to_pq_key))
+      {
+        // PQ lifeboat outputs have no curve point; they must carry a nonzero transparent amount
+        CHECK_AND_NO_ASSERT_MES(0 < out.amount, false, "zero amount PQ output in transaction id=" << get_transaction_hash(tx));
+        continue;
+      }
       crypto::public_key output_public_key;
       CHECK_AND_ASSERT_MES(get_output_public_key(out, output_public_key), false, "Failed to get output public key (output type: "
         << out.target.type().name() << "), in transaction id=" << get_transaction_hash(tx));
@@ -1156,6 +1188,25 @@ namespace cryptonote
   //---------------------------------------------------------------
   bool check_output_types(const transaction& tx, const uint8_t hf_version)
   {
+    // PQ lifeboat outputs: only from HF_VERSION_PQ_LIFEBOAT, only in PQ lifeboat txs or coinbase, and
+    // then *all* outputs must be PQ. In particular, RingCT txs can't create PQ outputs (that path is
+    // the future migration turnstile), and PQ txs can't create legacy outputs (one-way rule).
+    if (pq_lifeboat::has_pq_outputs(tx) || pq_lifeboat::is_pq_tx(tx))
+    {
+      CHECK_AND_ASSERT_MES(hf_version >= HF_VERSION_PQ_LIFEBOAT, false, "PQ lifeboat outputs not allowed before v"
+        << HF_VERSION_PQ_LIFEBOAT << " in transaction id=" << get_transaction_hash(tx));
+      CHECK_AND_ASSERT_MES(pq_lifeboat::is_pq_tx(tx) || tx.is_coinbase(), false,
+        "PQ lifeboat outputs only allowed in PQ lifeboat or coinbase transactions, transaction id=" << get_transaction_hash(tx));
+      for (const auto &o: tx.vout)
+      {
+        CHECK_AND_ASSERT_MES(o.target.type() == typeid(txout_to_pq_key), false,
+          "mixed PQ lifeboat and legacy outputs in transaction id=" << get_transaction_hash(tx));
+        CHECK_AND_ASSERT_MES(o.amount > 0, false,
+          "zero-amount PQ lifeboat output in transaction id=" << get_transaction_hash(tx));
+      }
+      return true;
+    }
+
     for (const auto &o: tx.vout)
     {
       if (hf_version > HF_VERSION_VIEW_TAGS)
@@ -2102,6 +2153,8 @@ namespace cryptonote
         { return fcmp_pp::LegacyOutputPair{{O, C}}; }
         fcmp_pp::OutputPair operator()(const cryptonote::txout_to_script&) const
         { throw std::logic_error("cannot convert txout to script into an output pair"); }
+        fcmp_pp::OutputPair operator()(const cryptonote::txout_to_pq_key&) const
+        { throw std::logic_error("cannot convert PQ lifeboat output into an output pair"); }
     };
 
     const crypto::public_key &O = cryptonote::output_pubkey_cref(tx_out);

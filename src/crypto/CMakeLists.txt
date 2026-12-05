@@ -50,6 +50,7 @@ set(crypto_sources
   skein.c
   slow-hash.c
   rx-slow-hash.c
+  slh_dsa.cpp
   CryptonightR_JIT.c
   tree-hash.c
   x25519.cpp)
@@ -75,6 +76,7 @@ target_link_libraries(cncrypto
     epee
     mx25519_static
     randomx
+    slhdsa_static
     ${Boost_SYSTEM_LIBRARY}
     ${sodium_LIBRARIES}
   PRIVATE

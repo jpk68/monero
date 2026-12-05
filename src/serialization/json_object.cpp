@@ -364,6 +364,10 @@ void toJsonValue(rapidjson::Writer<epee::byte_stream>& dest, const cryptonote::t
     {
       INSERT_INTO_JSON_OBJECT(dest, to_scripthash, input);
     }
+    void operator()(cryptonote::txin_pq const& input) const
+    {
+      INSERT_INTO_JSON_OBJECT(dest, pq, input);
+    }
   };
   boost::apply_visitor(add_input{dest}, txin);
   dest.EndObject();
@@ -405,6 +409,12 @@ void fromJsonValue(const rapidjson::Value& val, cryptonote::txin_v& txin)
     else if (elem.name == "to_scripthash")
     {
       cryptonote::txin_to_scripthash tmpVal;
+      fromJsonValue(elem.value, tmpVal);
+      txin = std::move(tmpVal);
+    }
+    else if (elem.name == "pq")
+    {
+      cryptonote::txin_pq tmpVal;
       fromJsonValue(elem.value, tmpVal);
       txin = std::move(tmpVal);
     }
@@ -479,6 +489,48 @@ void fromJsonValue(const rapidjson::Value& val, cryptonote::txin_to_scripthash& 
   GET_FROM_JSON_OBJECT(val, txin.prevout, prevout);
   GET_FROM_JSON_OBJECT(val, txin.script, script);
   GET_FROM_JSON_OBJECT(val, txin.sigset, sigset);
+}
+
+void toJsonValue(rapidjson::Writer<epee::byte_stream>& dest, const cryptonote::txin_pq& txin)
+{
+  dest.StartObject();
+
+  INSERT_INTO_JSON_OBJECT(dest, prev_tx, txin.prev_tx);
+  INSERT_INTO_JSON_OBJECT(dest, prev_out_index, txin.prev_out_index);
+  INSERT_INTO_JSON_OBJECT(dest, amount, txin.amount);
+
+  dest.EndObject();
+}
+
+void fromJsonValue(const rapidjson::Value& val, cryptonote::txin_pq& txin)
+{
+  if (!val.IsObject())
+  {
+    throw WRONG_TYPE("json object");
+  }
+
+  GET_FROM_JSON_OBJECT(val, txin.prev_tx, prev_tx);
+  GET_FROM_JSON_OBJECT(val, txin.prev_out_index, prev_out_index);
+  GET_FROM_JSON_OBJECT(val, txin.amount, amount);
+}
+
+void toJsonValue(rapidjson::Writer<epee::byte_stream>& dest, const cryptonote::txout_to_pq_key& txout)
+{
+  dest.StartObject();
+
+  INSERT_INTO_JSON_OBJECT(dest, pk_hash, txout.pk_hash);
+
+  dest.EndObject();
+}
+
+void fromJsonValue(const rapidjson::Value& val, cryptonote::txout_to_pq_key& txout)
+{
+  if (!val.IsObject())
+  {
+    throw WRONG_TYPE("json object");
+  }
+
+  GET_FROM_JSON_OBJECT(val, txout.pk_hash, pk_hash);
 }
 
 void toJsonValue(rapidjson::Writer<epee::byte_stream>& dest, const cryptonote::txin_to_key& txin)
@@ -620,6 +672,10 @@ void toJsonValue(rapidjson::Writer<epee::byte_stream>& dest, const cryptonote::t
     {
       INSERT_INTO_JSON_OBJECT(dest, to_carrot_v1, output);
     }
+    void operator()(cryptonote::txout_to_pq_key const& output) const
+    {
+      INSERT_INTO_JSON_OBJECT(dest, to_pq_key, output);
+    }
   };
   boost::apply_visitor(add_output{dest}, txout.target);
    dest.EndObject();
@@ -665,6 +721,12 @@ void fromJsonValue(const rapidjson::Value& val, cryptonote::tx_out& txout)
     else if (elem.name == "to_carrot_v1")
     {
       cryptonote::txout_to_carrot_v1 tmpVal;
+      fromJsonValue(elem.value, tmpVal);
+      txout.target = std::move(tmpVal);
+    }
+    else if (elem.name == "to_pq_key")
+    {
+      cryptonote::txout_to_pq_key tmpVal;
       fromJsonValue(elem.value, tmpVal);
       txout.target = std::move(tmpVal);
     }
