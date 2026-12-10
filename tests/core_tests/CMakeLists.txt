@@ -45,6 +45,7 @@ set(core_tests_sources
   rct.cpp
   bulletproofs.cpp
   bulletproof_plus.cpp
+  pq_lifeboat.cpp
   rct2.cpp
   reorg_over_hf.cpp
   wallet_tools.cpp)

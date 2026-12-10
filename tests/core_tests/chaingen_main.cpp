@@ -278,6 +278,15 @@ int main(int argc, char* argv[])
     GENERATE_AND_PLAY(gen_bp_tx_invalid_bulletproof2_type);
     GENERATE_AND_PLAY(gen_bp_tx_invalid_clsag_type);
 
+    GENERATE_AND_PLAY(gen_pq_lifeboat_valid_spends);
+    GENERATE_AND_PLAY(gen_pq_lifeboat_valid_multi_io);
+    GENERATE_AND_PLAY(gen_pq_lifeboat_double_spend_chain);
+    GENERATE_AND_PLAY(gen_pq_lifeboat_double_spend_same_block);
+    GENERATE_AND_PLAY(gen_pq_lifeboat_wrong_key);
+    GENERATE_AND_PLAY(gen_pq_lifeboat_inflation);
+    GENERATE_AND_PLAY(gen_pq_lifeboat_immature);
+    GENERATE_AND_PLAY(gen_pq_lifeboat_reorg);
+    GENERATE_AND_PLAY(gen_pq_lifeboat_invalid_before_fork);
     GENERATE_AND_PLAY(gen_bpp_tx_invalid_before_fork);
     GENERATE_AND_PLAY(gen_bpp_tx_valid_at_fork);
     GENERATE_AND_PLAY(gen_bpp_tx_valid_2);

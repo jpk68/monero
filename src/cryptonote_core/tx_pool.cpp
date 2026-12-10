@@ -526,7 +526,9 @@ namespace cryptonote
 
     for(const auto& in: tx.vin)
     {
-      CHECKED_GET_SPECIFIC_VARIANT(in, const txin_to_key, txin, false);
+      // key image (txin_to_key) or PQ lifeboat spent tag (txin_pq)
+      struct { crypto::key_image k_image; } txin;
+      CHECK_AND_ASSERT_MES(get_input_spent_key(in, txin.k_image), false, "insert_key_images: unexpected input type");
 
       // Only allow multiple txes per key-image if kept-by-block. Only allow
       // the same txid if going from local/stem->fluff.
@@ -1516,10 +1518,10 @@ namespace cryptonote
     CRITICAL_REGION_LOCAL1(m_blockchain);
     for(const auto& in: tx.vin)
     {
-      if (in.type() != typeid(txin_to_key))
+      crypto::key_image ki;
+      if (!get_input_spent_key(in, ki))
         continue;
-      const auto &tokey_in = boost::get<txin_to_key>(in);
-      if(have_tx_keyimg_as_spent(tokey_in.k_image, txid))
+      if(have_tx_keyimg_as_spent(ki, txid))
          return true;
     }
     return false;
@@ -1660,7 +1662,9 @@ namespace cryptonote
     LockedTXN lock(m_blockchain.get_db());
     for(size_t i = 0; i!= tx.vin.size(); i++)
     {
-      CHECKED_GET_SPECIFIC_VARIANT(tx.vin[i], const txin_to_key, itk, void());
+      struct { crypto::key_image k_image; } itk;
+      if (!get_input_spent_key(tx.vin[i], itk.k_image))
+        return;
       const auto ki_range = m_spent_key_images.left.equal_range(itk.k_image);
       for (auto ki_it = ki_range.first; ki_it != ki_range.second; ++ki_it)
       {
@@ -1766,7 +1770,9 @@ namespace cryptonote
       return false;
     }
 
-    static_assert(MAX_HF_VERSION == 16, "Check below weights and limits");
+    // v17 (PQ lifeboat PoC): no weight/limit changes. A max-size PQ tx (16 inputs, ~126 kB) stays under
+    // the per-tx weight limit (get_transaction_weight_limit), so the limits below are unaffected.
+    static_assert(MAX_HF_VERSION == 17, "Check below weights and limits");
     const relay_category category = include_sensitive ? relay_category::legacy : relay_category::broadcasted;
     const size_t max_total_weight_pre_v5 = (130 * median_weight) / 100;
     const size_t max_total_weight_v5 = 2 * median_weight;

@@ -163,6 +163,8 @@ namespace cryptonote
   bool has_transparent_amounts(const transaction_prefix& tx);
   bool get_commitment(const transaction& tx, const std::size_t o_idx, const std::unordered_map<uint64_t, rct::key> &transparent_amount_commitments, rct::key &c_out);
   bool check_inputs_types_supported(const transaction& tx);
+  // The value which must never be spent twice: the key image (txin_to_key) or the PQ lifeboat spent tag (txin_pq).
+  bool get_input_spent_key(const txin_v& in, crypto::key_image& ki);
   bool check_outs_valid(const transaction& tx);
   bool parse_amount(uint64_t& amount, const std::string& str_amount);
   uint64_t get_transaction_weight(const transaction &tx);

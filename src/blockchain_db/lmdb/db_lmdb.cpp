@@ -1188,6 +1188,8 @@ void BlockchainLMDB::remove_tx_outputs(const uint64_t tx_id, const transaction& 
   bool is_pseudo_rct = tx.version >= 2 && tx.vin.size() == 1 && tx.vin[0].type() == typeid(txin_gen);
   for (size_t i = tx.vout.size(); i-- > 0;)
   {
+    if (tx.vout[i].target.type() == typeid(txout_to_pq_key))
+      continue; // PQ lifeboat outputs were never added to the output index
     uint64_t amount = is_pseudo_rct ? 0 : tx.vout[i].amount;
     remove_output(tx.is_coinbase(), amount, amount_output_indices[i]);
   }

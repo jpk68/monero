@@ -31,6 +31,7 @@
 #include "string_tools.h"
 #include "blockchain_db.h"
 #include "cryptonote_basic/cryptonote_format_utils.h"
+#include "cryptonote_basic/pq_lifeboat.h"
 #include "fcmp_pp/curve_trees.h"
 #include "profile_tools.h"
 #include "ringct/rctOps.h"
@@ -202,6 +203,11 @@ void BlockchainDB::add_transaction(const crypto::hash& blk_hash, const transacti
     {
       add_spent_key(boost::get<txin_to_key>(tx_input).k_image);
     }
+    else if (tx_input.type() == typeid(txin_pq))
+    {
+      // PQ lifeboat: the deterministic spent tag lives in the same set as key images
+      add_spent_key(pq_lifeboat::spent_tag(boost::get<txin_pq>(tx_input)));
+    }
     else if (tx_input.type() == typeid(txin_gen))
     {
       /* nothing to do here */
@@ -222,6 +228,14 @@ void BlockchainDB::add_transaction(const crypto::hash& blk_hash, const transacti
   // we need the index
   for (uint64_t i = 0; i < tx.vout.size(); ++i)
   {
+    // PQ lifeboat outputs are referenced by outpoint (tx hash, index), never by amount index, and
+    // must never be selectable as ring members, so they are not added to the output index.
+    if (tx.vout[i].target.type() == typeid(txout_to_pq_key))
+    {
+      amount_output_indices[i] = PQ_LIFEBOAT_NO_OUTPUT_INDEX;
+      continue;
+    }
+
     // miner v2 txes have their coinbase output in one single out to save space,
     // and we store them as rct outputs with an identity mask
     if (miner_tx && tx.version == 2)
@@ -274,7 +288,9 @@ uint64_t BlockchainDB::add_block( const std::pair<block, blobdata>& blck
   blobdata miner_bd = tx_to_blob(blk.miner_tx);
   add_transaction(blk_hash, blk.miner_tx, epee::strspan<std::uint8_t>(miner_bd), transparent_amount_commitments);
   if (blk.miner_tx.version == 2)
-    num_rct_outs += blk.miner_tx.vout.size();
+    for (const auto &vout: blk.miner_tx.vout)
+      if (vout.target.type() != typeid(txout_to_pq_key))
+        ++num_rct_outs;
   int tx_i = 0;
   crypto::hash tx_hash = crypto::null_hash;
   for (const std::pair<transaction, blobdata>& tx : txs)
@@ -560,6 +576,10 @@ void BlockchainDB::remove_transaction(const crypto::hash& tx_hash)
     if (tx_input.type() == typeid(txin_to_key))
     {
       remove_spent_key(boost::get<txin_to_key>(tx_input).k_image);
+    }
+    else if (tx_input.type() == typeid(txin_pq))
+    {
+      remove_spent_key(pq_lifeboat::spent_tag(boost::get<txin_pq>(tx_input)));
     }
   }
 
