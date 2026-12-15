@@ -45,6 +45,8 @@ set(unit_tests_sources
   carrot_mock_helpers.cpp
   carrot_transcript_fixed.cpp
   carrot_tx_builder.cpp
+  jamtis_core.cpp
+  jamtis_reference_backend.cpp
   chacha.cpp
   checkpoints.cpp
   command_line.cpp
@@ -136,6 +138,7 @@ target_link_libraries(unit_tests
     ringct
     carrot_core
     carrot_impl
+    jamtis_core
     cryptonote_protocol
     cryptonote_core
     daemon_messages
