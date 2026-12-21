@@ -88,6 +88,7 @@ monero_add_library(version SOURCES ${CMAKE_BINARY_DIR}/version.cpp DEPENDS genve
 
 add_subdirectory(carrot_core)
 add_subdirectory(carrot_impl)
+add_subdirectory(jamtis_core)
 add_subdirectory(common)
 add_subdirectory(crypto)
 add_subdirectory(fcmp_pp)
